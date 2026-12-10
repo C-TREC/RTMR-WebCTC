@@ -1,0 +1,74 @@
+// Libraries packed into the loader jars (fabric/, forge/), applied after the shadow plugin.
+// Everything is relocated to org.webctc.shadow: the jar brings its own Kotlin stdlib (Ktor 3 and kotlin.uuid need a newer
+// Kotlin than Fabric Language Kotlin 1.10.17 / Kotlin for Forge 4.11 ship), and nothing of it can clash with the Kotlin,
+// kotlinx or Netty of other mods or of Minecraft (Forge: no split packages between modules). slf4j is Minecraft's.
+// the Kotlin plugin's platform attribute (script plugins do not see plugin classes at compile time)
+def kotlinPlatformType = rootProject.buildscript.classLoader.loadClass('org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType')
+
+configurations {
+	shade {
+		canBeConsumed = false
+		canBeResolved = true
+		attributes {
+			attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+			attribute(kotlinPlatformType.Companion.attribute, Enum.valueOf(kotlinPlatformType, 'jvm'))
+			attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+		}
+		exclude group: 'org.slf4j'
+		exclude group: 'org.jetbrains', module: 'annotations'
+		// kotlin-reflect (from ktor-server-core) does not work relocated (it resolves the built-in classes by their
+		// kotlin.* names) and, once present, kotlinx.serialization's type lookup goes through it and fails. Ktor needs
+		// it only for modules named in a config file, development auto reload and the reflective session serializer;
+		// WebCTC uses none of them (sessions use the kotlinx serializer).
+		exclude group: 'org.jetbrains.kotlin', module: 'kotlin-reflect'
+	}
+}
+
+dependencies {
+	shade project(':common')
+	rootProject.webctcLibraries().each { shade it }
+}
+
+def shadowPrefix = 'org.webctc.shadow'
+// top level packages of the shaded libraries (checked by the shadeCheck task below; architectury_inject_* is the
+// Architectury platform helper of the common module, made per jar)
+def relocated = ['kotlin', 'kotlinx', '_COROUTINE', 'io.ktor', 'io.netty', 'com.webauthn4j', 'com.fasterxml', 'com.typesafe',
+		'org.intellij', 'org.jetbrains', 'org.fusesource', 'org.bouncycastle', 'org.apache.kerby', 'org.checkerframework',
+		'org.eclipse.jetty']
+
+shadowJar {
+	relocated.each { relocate it, "${shadowPrefix}.${it}" }
+	mergeServiceFiles()
+	// Java 9+ only parts, signatures (Forge checks signed jars), native transports (Ktor falls back to NIO), build metadata
+	exclude 'module-info.class', 'META-INF/versions/**', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/*.EC',
+			'META-INF/native/**', 'META-INF/native-image/**', 'META-INF/maven/**', 'META-INF/proguard/**',
+			'META-INF/com.android.tools/**', 'META-INF/INDEX.LIST'
+	from(rootProject.file('LICENSE')) {
+		rename { "LICENSE_WebCTC" }
+	}
+}
+
+/** every class of the jar is WebCTC's own or relocated; every service provider listed in the jar exists in it */
+tasks.register('shadeCheck') {
+	dependsOn shadowJar
+	doLast {
+		def jar = shadowJar.archiveFile.get().asFile
+		def zip = new java.util.zip.ZipFile(jar)
+		try {
+			def names = zip.entries().collect { it.name }
+			def classes = names.findAll { it.endsWith('.class') }
+			def foreign = classes.findAll { !it.startsWith('org/webctc/') && !it.startsWith('architectury_inject_') }.collect { it.contains('/') ? it.substring(0, it.lastIndexOf('/')) : '(root)' }.unique()
+			if (!foreign.isEmpty()) throw new GradleException("not relocated: ${foreign.take(20)}")
+			def classSet = classes as Set
+			names.findAll { it.startsWith('META-INF/services/') && !it.endsWith('/') }.each { svc ->
+				zip.getInputStream(zip.getEntry(svc)).text.readLines().collect { it.replaceAll('#.*', '').trim() }.findAll { it }.each { p ->
+					if (!classSet.contains(p.replace('.', '/') + '.class')) throw new GradleException("service ${svc}: provider ${p} not in the jar")
+				}
+			}
+			logger.lifecycle("shadeCheck: ${classes.size()} classes, all under org/webctc, services consistent")
+		} finally {
+			zip.close()
+		}
+	}
+}
+

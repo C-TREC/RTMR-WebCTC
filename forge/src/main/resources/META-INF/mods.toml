@@ -1,0 +1,43 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "AGPL-3.0-only"
+issueTrackerURL = "https://github.com/C-TREC/RTMR-WebCTC/issues"
+
+[[mods]]
+modId = "webctc"
+version = "${version}"
+displayName = "WebCTC"
+authors = "Kaiz_JP, masa0300 (WebCTC)"
+credits = "C-TREC (Minecraft 1.20.1 port for RealTrainMod:Reborn)"
+displayURL = "https://github.com/WebCTC/WebCTC"
+description = '''
+WebCTC (web CTC / map server for RealTrainMod; 1.7.10 version 1.2.2) for Minecraft 1.20.1 (Forge) on RealTrainMod:Reborn, modified under the original AGPL-3.0 license.
+'''
+
+[[dependencies.webctc]]
+modId = "forge"
+mandatory = true
+versionRange = "[47.1,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.webctc]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.20.1,1.20.2)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.webctc]]
+modId = "architectury"
+mandatory = true
+versionRange = "[9.2.14,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.webctc]]
+modId = "rtm"
+mandatory = true
+versionRange = "[0.3.5-beta,)"
+ordering = "AFTER"
+side = "BOTH"

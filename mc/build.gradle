@@ -1,0 +1,78 @@
+// Loader independent part: all of WebCTC (Kotlin). Loader-only things go through Architectury API; the entrypoints are in
+// fabric/ and forge/. Libraries are compiled against here and packed (relocated) into the loader jars by fabric/ and forge/.
+apply plugin: 'org.jetbrains.kotlin.jvm'
+apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
+
+architectury {
+	common(rootProject.enabled_platforms.split(','))
+}
+
+base {
+	archivesName = "${rootProject.archives_base_name}-common"
+}
+
+dependencies {
+	// fabric-loader only for @Environment (Architectury turns it into the loader's own annotation); no Fabric API here
+	modImplementation "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}"
+	modApi "dev.architectury:architectury:${rootProject.architectury_version}"
+
+	// RealTrainMod:Reborn's common jar (mod id "rtm"), compile only
+	modCompileOnly files(rootProject.webctcRtmFile("rtmCommonJar", rootProject.rtm_common_jar))
+
+	// shared models (Kotlin Multiplatform, JVM variant)
+	api project(':common')
+
+	// web server, WebAuthn (same set as the 1.7.10 version)
+	rootProject.webctcLibraries().each { api it }
+	compileOnly 'org.jetbrains:annotations:26.0.2'
+}
+
+kotlin {
+	compilerOptions {
+		optIn.add("kotlin.uuid.ExperimentalUuidApi")
+		jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+	}
+}
+
+// ------------------------------------------------------------------ web assets (frontend build + OpenAPI document)
+
+def frontProductionExecutable = project(':front').layout.buildDirectory.dir("dist/js/productionExecutable")
+def generatedOpenApi = layout.buildDirectory.file("generated/openapi/openapi.json")
+def commonSourceRoot = project(':common').layout.projectDirectory.dir("src/commonMain/kotlin")
+evaluationDependsOn(':openapi-gen')
+def openApiGenProject = project(':openapi-gen')
+
+def generateOpenApi = tasks.register('generateOpenApi', JavaExec) {
+	dependsOn openApiGenProject.tasks.named('classes')
+	classpath(
+			openApiGenProject.layout.buildDirectory.dir("classes/kotlin/main"),
+			openApiGenProject.layout.buildDirectory.dir("resources/main"),
+			openApiGenProject.configurations.named("runtimeClasspath")
+	)
+	mainClass = "org.webctc.openapi.gen.OpenApiGeneratorKt"
+	def src = layout.projectDirectory.dir("src/main/kotlin").asFile.absolutePath
+	args(src,
+			layout.projectDirectory.file("src/main/kotlin/org/webctc/WebCTCCore.kt").asFile.absolutePath,
+			generatedOpenApi.get().asFile.absolutePath,
+			commonSourceRoot.asFile.absolutePath,
+			src)
+	inputs.dir(layout.projectDirectory.dir("src/main/kotlin"))
+	inputs.dir(commonSourceRoot)
+	outputs.file(generatedOpenApi)
+}
+
+processResources {
+	dependsOn ':front:jsBrowserDistribution'
+	dependsOn generateOpenApi
+	from(frontProductionExecutable) {
+		include "front.js", "index.html"
+		into "assets/webctc/html"
+	}
+	from(generatedOpenApi) {
+		into "assets/webctc/html"
+	}
+	from(rootProject.file("LICENSE")) {
+		rename { "LICENSE_WebCTC" }
+	}
+}
+

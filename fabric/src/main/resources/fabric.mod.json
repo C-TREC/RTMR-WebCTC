@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "webctc",
+  "version": "${version}",
+  "name": "WebCTC",
+  "description": "WebCTC (web CTC / map server for RealTrainMod; Kaiz_JP, masa0300; 1.7.10 version 1.2.2) for Minecraft 1.20.1 (Fabric) on RealTrainMod:Reborn, modified under the original AGPL-3.0 license.",
+  "authors": [
+    "Kaiz_JP",
+    "masa0300"
+  ],
+  "contributors": [
+    "C-TREC (Minecraft 1.20.1 port for RealTrainMod:Reborn)"
+  ],
+  "contact": {
+    "homepage": "https://github.com/WebCTC/WebCTC",
+    "sources": "https://github.com/C-TREC/RTMR-WebCTC",
+    "issues": "https://github.com/C-TREC/RTMR-WebCTC/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "org.webctc.fabric.WebCTCFabric"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "~1.20.1",
+    "java": ">=17",
+    "fabric-api": "*",
+    "architectury": ">=9.2.14",
+    "rtm": ">=0.3.5-beta"
+  }
+}

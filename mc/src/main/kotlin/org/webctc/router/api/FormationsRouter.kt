@@ -1,0 +1,85 @@
+package org.webctc.router.api
+
+import io.ktor.http.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import jp.ngt.rtm.entity.train.EntityTrainBase
+import jp.ngt.rtm.entity.train.util.Formation
+import jp.ngt.rtm.rail.TileEntityLargeRailCore
+import org.webctc.cache.RuntimeSnapshotData
+import org.webctc.common.types.PosInt
+import org.webctc.common.types.trains.FormationData
+import org.webctc.common.types.trains.FormationEntityData
+import org.webctc.common.types.trains.TrainData
+import org.webctc.openapi.OpenApiRoute
+import org.webctc.router.WebCTCRouter
+
+class FormationsRouter : WebCTCRouter() {
+
+    override fun install(application: Route): Route.() -> Unit = {
+        @OpenApiRoute(summary = "List formations", response = FormationData::class, responseList = true)
+        get {
+            call.respond(RuntimeSnapshotData.formations())
+        }
+        @OpenApiRoute(summary = "Get a formation", response = FormationData::class)
+        get("/{FormationID}") {
+            val formationId = call.parameters["FormationID"]!!.toLong()
+            val formation = RuntimeSnapshotData.formation(formationId)
+
+            if (formation == null) {
+                call.respond(HttpStatusCode.NotFound)
+            } else {
+                call.respond(formation)
+            }
+        }
+        @OpenApiRoute(summary = "List trains in a formation", response = TrainData::class, responseList = true)
+        get("/{FormationID}/trains") {
+            val formationId = call.parameters["FormationID"]!!.toLong()
+            val trains = RuntimeSnapshotData.formationTrains(formationId)
+
+            if (trains == null) {
+                call.respond(HttpStatusCode.NotFound)
+            } else {
+                call.respond(trains)
+            }
+        }
+    }
+
+}
+
+fun Formation.toData(trainDataById: Map<Int, TrainData>? = null): FormationData {
+    val controlCar = this.getControlCar()
+    val controlCarData = controlCar?.let { trainDataById?.get(it.id) ?: it.toData() }
+    return FormationData(
+
+        this.id,
+        this.entries?.filterNotNull()?.mapNotNull {
+            FormationEntityData(
+                it.train?.id ?: 0,
+                it.entryId,
+                it.dir
+            )
+        } ?: listOf(),
+        controlCarData,
+        controlCarData?.driver ?: "",
+        Formation::class.java.getDeclaredField("direction")
+            .apply { isAccessible = true }.getByte(this),
+        controlCar?.speed ?: 0f,
+        this.getCurrentRailObj()?.let { PosInt(it.x, it.y, it.z) }
+    )
+}
+
+fun Formation.getControlCar(): EntityTrainBase? {
+    return Formation::class.java.getDeclaredMethod("getControlCar")
+        .apply { isAccessible = true }.invoke(this) as? EntityTrainBase
+}
+
+fun Formation.getCurrentRailObj(): TileEntityLargeRailCore? {
+    val controlCar = this.getControlCar()
+    val frontBogie =
+        if (controlCar?.getBogie(0)?.isFront == true) controlCar.getBogie(0)
+        else controlCar?.getBogie(1)
+
+    // 1.7.10: the private field by reflection; RTMR has the getter
+    return frontBogie?.currentRailObj
+}

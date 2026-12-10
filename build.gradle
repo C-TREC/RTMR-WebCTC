@@ -1,0 +1,93 @@
+// WebCTC (Kaiz_JP / masa0300, AGPL-3.0) 1.2.2 for Minecraft 1.20.1 on RealTrainMod:Reborn, Fabric + Forge (Architectury).
+//   common/       shared models (Kotlin Multiplatform: JVM + JS), unchanged from the 1.7.10 version
+//   front/        web frontend (Kotlin/JS), its production build is packed into the mod jar (assets/webctc/html)
+//   openapi-gen/  makes openapi.json from the router sources of mc/
+//   mc/           the mod (Kotlin): Ktor web server, RTM caches, auth, commands; Minecraft + Architectury API +
+//                 RealTrainMod:Reborn's common jar
+//   fabric/       Fabric entrypoint, fabric.mod.json, jar fabric/build/libs/WebCTC-fabric-1201-<version>.jar
+//   forge/        @Mod class, META-INF/mods.toml, jar forge/build/libs/WebCTC-forge-1201-<version>.jar
+// The loader jars carry their libraries (Kotlin stdlib, kotlinx, Ktor, Netty, webauthn4j, Jackson) relocated to
+// org.webctc.shadow, so they do not depend on, or clash with, the Kotlin of Fabric Language Kotlin / Kotlin for Forge.
+plugins {
+	id 'org.jetbrains.kotlin.jvm' apply false
+	id 'org.jetbrains.kotlin.multiplatform' apply false
+	id 'org.jetbrains.kotlin.plugin.serialization' apply false
+	id 'org.jetbrains.kotlin.plugin.js-plain-objects' apply false
+	id 'architectury-plugin'
+	id 'dev.architectury.loom' apply false
+	id 'com.github.johnrengelman.shadow' apply false
+}
+
+architectury {
+	minecraft = rootProject.minecraft_version
+}
+
+// local.properties (not in git): machine-specific values that override gradle.properties, e.g. rtm_dir=<path>
+def localProperties = rootProject.file('local.properties')
+if (localProperties.exists()) {
+	def lp = new Properties()
+	localProperties.withInputStream { lp.load(it) }
+	lp.each { k, v -> rootProject.ext.set(k as String, v) }
+}
+
+/** the RealTrainMod:Reborn tree: -PrtmDir=<path>, else rtm_dir (relative to this folder) */
+ext.webctcRtmDir = { ->
+	return rootProject.file(project.findProperty('rtmDir') ?: rootProject.property('rtm_dir'))
+}
+
+/** an RTMR file: -P<prop>=<path>, else the gradle.properties path inside the RealTrainMod:Reborn tree */
+ext.webctcRtmFile = { String prop, String inRtmDir ->
+	def p = project.findProperty(prop)
+	return p ? rootProject.file(p) : new File(rootProject.webctcRtmDir(), inRtmDir)
+}
+
+/** the libraries of the mod (the set of the 1.7.10 version): compiled against in mc/, shaded + relocated into the loader jars */
+ext.webctcLibraries = { ->
+	def ktor = rootProject.property('ktor.version')
+	def libs = ["core", "netty", "compression", "cors", "websockets", "content-negotiation", "auth", "sessions"].collect {
+		"io.ktor:ktor-server-$it:$ktor".toString()
+	}
+	libs += "io.ktor:ktor-serialization-kotlinx-json:$ktor".toString()
+	libs += 'com.webauthn4j:webauthn4j-core:0.21.9.RELEASE'
+	libs += 'com.fasterxml.jackson.core:jackson-annotations:2.16.1'
+	return libs
+}
+
+allprojects {
+	repositories {
+		mavenCentral()
+	}
+}
+
+configure([project(':mc'), project(':fabric'), project(':forge')]) {
+	apply plugin: 'java'
+	apply plugin: 'architectury-plugin'
+	apply plugin: 'dev.architectury.loom'
+
+	version = rootProject.version
+	group = rootProject.group
+
+	repositories {
+		maven { url "https://maven.architectury.dev/" }
+	}
+
+	loom {
+		silentMojangMappingsLicense()
+	}
+
+	dependencies {
+		minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+		mappings loom.officialMojangMappings()
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		it.options.encoding = 'UTF-8'
+		it.options.release = 17
+	}
+
+	java {
+		withSourcesJar()
+		sourceCompatibility = JavaVersion.VERSION_17
+		targetCompatibility = JavaVersion.VERSION_17
+	}
+}
