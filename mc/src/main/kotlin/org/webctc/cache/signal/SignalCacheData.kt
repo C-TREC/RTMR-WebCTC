@@ -4,7 +4,7 @@ import jp.ngt.rtm.electric.BlockSignal
 import jp.ngt.rtm.electric.TileEntitySignal
 import net.minecraft.core.BlockPos
 import org.webctc.WebCTCCore
-import tw.com.c_trec.rtmr.compat.script.LegacyMappingsReborn
+import org.webctc.cache.LoadedBlockEntities
 import org.webctc.cache.PosCacheData
 import org.webctc.common.types.PosInt
 import org.webctc.common.types.signal.SignalData
@@ -27,11 +27,13 @@ class SignalCacheData(mapName: String) : PosCacheData<SignalData>(mapName, Signa
         try {
             val coreList = signalMapCache
                 .filter {
-                    !world.chunkSource.hasChunk(blockToChunk(it.key.x), blockToChunk(it.key.z))
-                            || world.getBlockState(BlockPos(it.key.x, it.key.y, it.key.z)).block is BlockSignal
+                    // a cached signal stays until its chunk is loaded; then it stays only if the signal is still there.
+                    // getChunkNow, not hasChunk: hasChunk is already true while the chunk is still loading, and reading
+                    // the block then made the server thread wait until the chunk had loaded (1.7.10 chunkExists = loaded)
+                    val chunk = world.chunkSource.getChunkNow(blockToChunk(it.key.x), blockToChunk(it.key.z))
+                    chunk == null || chunk.getBlockState(BlockPos(it.key.x, it.key.y, it.key.z)).block is BlockSignal
                 }.toMutableMap().apply {
-                    LegacyMappingsReborn.loadedBlockEntities(world)
-                        .filterIsInstance<TileEntitySignal>()
+                    LoadedBlockEntities.signals(world)
                         .associate { PosInt(it.x, it.y, it.z) to it.toDataClass() }
                         .let { this.putAll(it) }
                 }

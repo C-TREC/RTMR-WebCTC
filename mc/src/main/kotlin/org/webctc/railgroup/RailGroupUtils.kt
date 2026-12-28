@@ -9,6 +9,7 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.StringTag
 import net.minecraft.nbt.Tag
 import org.webctc.WebCTCCore
+import org.webctc.cache.LoadedBlockEntities
 import org.webctc.cache.rail.RailCacheData
 import org.webctc.cache.readFromNBT
 import org.webctc.cache.writeToNBT
@@ -19,8 +20,9 @@ import org.webctc.router.api.getControlCar
 import org.webctc.router.api.getCurrentRailObj
 import org.webctc.router.api.toData
 import org.webctc.utils.LegacyBlocks
+import org.webctc.utils.isKeptLoaded
 import org.webctc.utils.setBlockIfChanged
-import tw.com.c_trec.rtmr.compat.script.LegacyMappingsReborn
+import org.webctc.utils.updateBlockIfChanged
 import kotlin.uuid.Uuid
 
 fun RailGroup.isTrainOnRail(): Boolean {
@@ -33,8 +35,7 @@ private fun RailGroup.isTrainOnRailDirect(): Boolean {
     if (this.isTrainOnRail()) return true
     val railPosList = this.railPosList
     val world = WebCTCCore.INSTANCE.server.overworld()
-    val isTrainOnRailDirect = LegacyMappingsReborn.loadedBlockEntities(world)
-        .filterIsInstance<TileEntityLargeRailCore>()
+    val isTrainOnRailDirect = LoadedBlockEntities.railCores(world)
         .filter { PosInt(it.x, it.y, it.z) in railPosList }
         .any { it.isTrainOnRail }
 
@@ -204,7 +205,11 @@ fun RailGroup.update() {
     val world = WebCTCCore.INSTANCE.server.overworld()
 
     this.displayPosList
-        .map { world.getBlockEntity(BlockPos(it.x, it.y, it.z)) }
+        .map { BlockPos(it.x, it.y, it.z) }
+        // a signal whose chunk is still loading is set on a later update: reading it now would make the server thread
+        // wait for the chunk (hasChunk is already true while it loads)
+        .filter(world::isKeptLoaded)
+        .map(world::getBlockEntity)
         .filterIsInstance<TileEntitySignal>()
         .filter { it.signalLevel != this.signalLevel }
         .forEach { it.setElectricity(it.x, it.y, it.z, this.signalLevel) }
@@ -220,8 +225,8 @@ fun RailGroup.update() {
             }
         } else if (isTrainOnRail) {
             switchSetting.switchRsPos.forEach {
-                val block = LegacyBlocks.of(world.getBlockState(BlockPos(it.x, it.y, it.z)))
-                world.setBlockIfChanged(it.x, it.y, it.z, block)
+                // the red variant of the block there; read once its chunk has loaded (updateBlockIfChanged)
+                world.updateBlockIfChanged(BlockPos(it.x, it.y, it.z)) { current -> LegacyBlocks.of(current) }
             }
         }
     }

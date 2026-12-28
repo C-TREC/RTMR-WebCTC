@@ -5,13 +5,14 @@ import jp.ngt.rtm.rail.TileEntityLargeRailCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import tw.com.c_trec.rtmr.compat.script.LegacyMappingsReborn
 import org.webctc.WebCTCCore
+import org.webctc.cache.LoadedBlockEntities
 import org.webctc.cache.PosCacheData
 import org.webctc.common.types.PosInt
 import org.webctc.common.types.rail.LargeRailData
 import org.webctc.router.api.RailRouter
-import org.webctc.router.api.toData
+import org.webctc.router.api.toDataNoWait
+import org.webctc.utils.requestChunk
 
 class RailCacheData(mapName: String) : PosCacheData<LargeRailData>(mapName, LargeRailData::class) {
     companion object {
@@ -47,23 +48,25 @@ class RailCacheData(mapName: String) : PosCacheData<LargeRailData>(mapName, Larg
                 // getChunkFromBlockCoords loads the chunk as a side effect.  Rail cache
                 // refreshes must only inspect the provider when deciding which cached
                 // entries belong to currently unloaded chunks.
-                // hasChunk does not load.
-                .filter { !world.chunkSource.hasChunk(blockToChunk(it.key.x), blockToChunk(it.key.z)) }
+                // getChunkNow does not load. Not hasChunk: it is
+                // already true while the chunk is still loading, and the entries of such a chunk were dropped without
+                // the loaded rail cores putting them back, so the rail went missing from the cache for a while.
+                .filter { world.chunkSource.getChunkNow(blockToChunk(it.key.x), blockToChunk(it.key.z)) == null }
                 .toMutableMap().also {
+                    // a rail with a train in a chunk that is not loaded: its chunk is requested and read on a later
+                    // update once it has loaded (loading it here with ServerLevel#getChunk made the server thread wait)
                     it
                         .filter { it.value.isTrainOnRail }
-                        .filter { !world.chunkSource.hasChunk(blockToChunk(it.key.x), blockToChunk(it.key.z)) }
                         .forEach { (key) ->
-                            world.getChunk(blockToChunk(key.x), blockToChunk(key.z))
+                            world.requestChunk(blockToChunk(key.x), blockToChunk(key.z))
                         }
                 }.apply {
                     // 1.7.10 World#loadedTileEntityList: RTMR's equivalent (block entities of the loaded chunks)
-                    LegacyMappingsReborn.loadedBlockEntities(world)
-                        .filterIsInstance<TileEntityLargeRailCore>()
+                    LoadedBlockEntities.railCores(world)
                         .forEach { railCore ->
                             val position = PosInt(railCore.x, railCore.y, railCore.z)
                             try {
-                                this[position] = railCore.toData()
+                                railCore.toDataNoWait(railMapCache[position])?.let { this[position] = it }
                                 warnedInvalidRails.remove(position)
                             } catch (e: Exception) {
                                 if (warnedInvalidRails.add(position)) {

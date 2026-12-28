@@ -33,6 +33,7 @@ import org.webctc.router.api.Connection
 import org.webctc.router.api.RailGroupRouter
 import org.webctc.signal.SignalStateWS
 import org.webctc.tecon.TeConRuntimeManager
+import org.webctc.utils.flushPendingBlockWrites
 import java.util.*
 import kotlin.uuid.Uuid
 import kotlin.uuid.toKotlinUuid
@@ -102,6 +103,7 @@ class WebCTCEventHandler {
         // 1.7.10 counted both tick phases (START and END) and checked 20 in END: the caches refreshed every 10 ticks
         tickCount += 2
         ServerThreadTaskQueue.drain()
+        flushPendingBlockWrites()
         if (++runtimeSnapshotTickCount >= 2) {
             RuntimeSnapshotData.update()
             runtimeSnapshotTickCount = 0
