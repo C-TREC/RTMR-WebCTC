@@ -216,8 +216,7 @@ suspend fun WebSocketServerSession.initPosSetter(
     val thisConnection = Connection(this)
     try {
         val itemStack = ItemStack(item).apply {
-            // 1.7.10: an "ench" entry with the unknown id 255 = the enchantment glint without an enchantment; 1.20.1:
-            // an "Enchantments" entry with an id that is no enchantment (isEnchanted() true, no effect, no tooltip line)
+            // an id that is no enchantment gives the glint only: isEnchanted() is true, no effect and no tooltip line
             tag = CompoundTag().apply {
                 put("Enchantments", ListTag().apply {
                     add(CompoundTag().apply {

@@ -249,8 +249,8 @@ fun RailGroup.hasSwitch(): Boolean {
         .any { it.railMaps.any { it is RailMapSwitchData } }
 }
 
-// 1.7.10: Class#getFields (public fields only) never finds the private TileEntitySignal#signalLevel, so this was always
-// 0 and RailGroup#update set the level of every display signal each time (kept: same signal packets as before)
+// Class#getFields lists public fields only and never finds the private TileEntitySignal#signalLevel, so this is always 0
+// and RailGroup#update sets the level of every display signal each time, as in the 1.7.10 version
 val TileEntitySignal.signalLevel: Int
     get() = this.javaClass.fields
         .find { it.name == "signalLevel" }

@@ -47,7 +47,7 @@ class RailCacheData(mapName: String) : PosCacheData<LargeRailData>(mapName, Larg
                 // getChunkFromBlockCoords loads the chunk as a side effect.  Rail cache
                 // refreshes must only inspect the provider when deciding which cached
                 // entries belong to currently unloaded chunks.
-                // (1.20.1: ChunkSource#hasChunk = 1.7.10 chunkExists, ServerLevel#getChunk = loadChunk)
+                // hasChunk does not load.
                 .filter { !world.chunkSource.hasChunk(blockToChunk(it.key.x), blockToChunk(it.key.z)) }
                 .toMutableMap().also {
                     it
