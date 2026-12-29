@@ -5,6 +5,7 @@ import jp.ngt.rtm.rail.TileEntityLargeRailCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import net.minecraft.core.BlockPos
 import org.webctc.WebCTCCore
 import org.webctc.cache.LoadedBlockEntities
 import org.webctc.cache.PosCacheData
@@ -45,22 +46,20 @@ class RailCacheData(mapName: String) : PosCacheData<LargeRailData>(mapName, Larg
         val world = WebCTCCore.INSTANCE.server.overworld()
         try {
             val coreList = railMapCache
-                // getChunkFromBlockCoords loads the chunk as a side effect.  Rail cache
-                // refreshes must only inspect the provider when deciding which cached
-                // entries belong to currently unloaded chunks.
-                // getChunkNow does not load. Not hasChunk: it is
-                // already true while the chunk is still loading, and the entries of such a chunk were dropped without
-                // the loaded rail cores putting them back, so the rail went missing from the cache for a while.
-                .filter { world.chunkSource.getChunkNow(blockToChunk(it.key.x), blockToChunk(it.key.z)) == null }
-                .toMutableMap().also {
-                    // a rail with a train in a chunk that is not loaded: its chunk is requested and read on a later
-                    // update once it has loaded (loading it here with ServerLevel#getChunk made the server thread wait)
-                    it
-                        .filter { it.value.isTrainOnRail }
-                        .forEach { (key) ->
-                            world.requestChunk(blockToChunk(key.x), blockToChunk(key.z))
-                        }
-                }.apply {
+                .filter { (key, rail) ->
+                    // getChunkNow does not load. A cached rail stays until its chunk is loaded; then it stays only if the
+                    // rail is still there. A chunk that has just loaded can be missing from railCores for one refresh.
+                    val chunk = world.chunkSource.getChunkNow(blockToChunk(key.x), blockToChunk(key.z))
+                    if (chunk == null) {
+                        // a rail with a train in a chunk that is not loaded: its chunk is requested and read on a later
+                        // update once it has loaded (loading it here with ServerLevel#getChunk made the server thread wait)
+                        if (rail.isTrainOnRail) world.requestChunk(blockToChunk(key.x), blockToChunk(key.z))
+                        true
+                    } else {
+                        chunk.getBlockEntity(BlockPos(key.x, key.y, key.z)) is TileEntityLargeRailCore
+                    }
+                }
+                .toMutableMap().apply {
                     // 1.7.10 World#loadedTileEntityList: RTMR's equivalent (block entities of the loaded chunks)
                     LoadedBlockEntities.railCores(world)
                         .forEach { railCore ->
@@ -69,6 +68,7 @@ class RailCacheData(mapName: String) : PosCacheData<LargeRailData>(mapName, Larg
                                 railCore.toDataNoWait(railMapCache[position])?.let { this[position] = it }
                                 warnedInvalidRails.remove(position)
                             } catch (e: Exception) {
+                                this.remove(position)
                                 if (warnedInvalidRails.add(position)) {
                                     val reason = e.message ?: e.javaClass.name
                                     WebCTCCore.LOGGER.warn(
